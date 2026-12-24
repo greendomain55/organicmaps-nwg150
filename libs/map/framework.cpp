@@ -3146,7 +3146,7 @@ void Framework::SetBackgroundTilesEnabled(bool enabled)
 std::string Framework::GetBackgroundTilesURL()
 {
   std::string url;
-  if (!settings::TryGet(kBgTilesUrlKey, url) || url.empty())
+  if (!settings::Get(kBgTilesUrlKey, url) || url.empty())
     url = std::string(kDefaultBgTilesUrl);
   return url;
 }
