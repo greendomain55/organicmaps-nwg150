@@ -125,6 +125,8 @@ MyPositionController::MyPositionController(Params && params, ref_ptr<DrapeNotifi
   : m_notifier(notifier)
   , m_animationSystem(animationSystem)
   , m_modeChangeCallback(std::move(params.m_myPositionModeCallback))
+  , m_routingOrientation(params.m_routingOrientation)
+  , m_routingOrientationChangedCallback(std::move(params.m_routingOrientationChangedCallback))
   , m_hints(params.m_hints)
   , m_isInRouting(params.m_isRoutingActive)
   , m_needBlockAnimation(false)
@@ -135,6 +137,8 @@ MyPositionController::MyPositionController(Params && params, ref_ptr<DrapeNotifi
   , m_drawDirection(0.0)
   , m_enablePerspectiveInRouting(false)
   , m_enableAutoZoomInRouting(params.m_isAutozoomEnabled)
+  , m_routingZoomLevel(kDoNotChangeZoom)
+  , m_routingZoomLevelIn3d(kDoNotChangeZoom)
   , m_autoScale2d(GetScreenScale(kDefaultAutoZoom))
   , m_autoScale3d(m_autoScale2d)
   , m_lastGPSBearingTimer(false)
@@ -352,7 +356,11 @@ void MyPositionController::NextMode(ScreenBase const & screen)
   {
     ChangeMode(location::PendingPosition);
 
-    if (!m_isPositionAssigned)
+    if (m_isInRouting)
+    {
+      m_desiredInitMode = GetPreferredRoutingMode();
+    }
+    else if (!m_isPositionAssigned)
     {
       // This is the first user location request (button touch) after controller's initialization
       // with some previous not Follow state. The new mode will be Follow to center on the position.
@@ -367,10 +375,10 @@ void MyPositionController::NextMode(ScreenBase const & screen)
   if (currentZoom < kZoomThreshold)
     preferredZoomLevel = std::min(GetZoomLevel(screen, m_position, m_errorRadius), kMaxScaleZoomLevel);
 
-  // In routing not-follow -> follow-and-rotate, otherwise not-follow -> follow.
+  // In routing return to the user's preferred orientation, otherwise not-follow -> follow.
   if (m_mode == location::NotFollow)
   {
-    ChangeMode(m_isInRouting ? location::FollowAndRotate : location::Follow);
+    ChangeMode(m_isInRouting ? GetPreferredRoutingMode() : location::Follow);
     UpdateViewport(preferredZoomLevel);
     return;
   }
@@ -379,7 +387,13 @@ void MyPositionController::NextMode(ScreenBase const & screen)
   // routing is enabled.
   if (m_mode == location::Follow)
   {
-    if (IsRotationAvailable() || m_isInRouting)
+    if (m_isInRouting)
+    {
+      SetRoutingOrientation(location::MapOrientation::HeadingUp);
+      ChangeMode(location::FollowAndRotate);
+      UpdateViewport(GetRoutingZoomLevel());
+    }
+    else if (IsRotationAvailable())
     {
       ChangeMode(location::FollowAndRotate);
       UpdateViewport(preferredZoomLevel);
@@ -390,8 +404,14 @@ void MyPositionController::NextMode(ScreenBase const & screen)
   // From follow-and-rotate mode we can transit to follow mode.
   if (m_mode == location::FollowAndRotate)
   {
-    if (m_isInRouting && screen.isPerspective())
-      preferredZoomLevel = static_cast<int>(GetZoomLevel(ScreenBase::GetStartPerspectiveScale() * 1.1));
+    if (m_isInRouting)
+    {
+      SetRoutingOrientation(location::MapOrientation::NorthUp);
+      ChangeMode(location::Follow);
+      ChangeModelView(m_position, 0.0, m_visiblePixelRect.Center(), GetRoutingZoomLevel());
+      return;
+    }
+
     ChangeMode(location::Follow);
     ChangeModelView(m_position, 0.0, m_visiblePixelRect.Center(), preferredZoomLevel);
   }
@@ -453,13 +473,16 @@ void MyPositionController::OnLocationUpdate(location::GpsInfo const & info, bool
     {
       if (m_mode == location::Follow)
       {
-        ChangeModelView(m_position, kDoNotChangeZoom);
+        if (m_isInRouting)
+          ChangeModelView(m_position, 0.0, m_visiblePixelRect.Center(), GetRoutingZoomLevel());
+        else
+          ChangeModelView(m_position, kDoNotChangeZoom);
       }
       else if (m_mode == location::FollowAndRotate)
       {
         ChangeModelView(m_position, m_drawDirection,
                         m_isInRouting ? GetRoutingRotationPixelCenter() : m_visiblePixelRect.Center(),
-                        kDoNotChangeZoom);
+                        m_isInRouting ? GetRoutingZoomLevel() : kDoNotChangeZoom);
       }
     }
   }
@@ -467,8 +490,8 @@ void MyPositionController::OnLocationUpdate(location::GpsInfo const & info, bool
   {
     if (m_isInRouting)
     {
-      ChangeMode(location::FollowAndRotate);
-      UpdateViewport(kMaxScaleZoomLevel);
+      ChangeMode(GetPreferredRoutingMode());
+      UpdateViewport(GetRoutingZoomLevel());
     }
     else
     {
@@ -495,8 +518,8 @@ void MyPositionController::OnLocationUpdate(location::GpsInfo const & info, bool
   {
     if (m_isInRouting)
     {
-      ChangeMode(location::FollowAndRotate);
-      UpdateViewport(kMaxScaleZoomLevel);
+      ChangeMode(GetPreferredRoutingMode());
+      UpdateViewport(GetRoutingZoomLevel());
     }
     else
     {
@@ -554,11 +577,16 @@ void MyPositionController::OnCompassUpdate(location::CompassInfo const & info, S
 
 bool MyPositionController::UpdateViewportWithAutoZoom()
 {
-  double const autoScale = m_enablePerspectiveInRouting ? m_autoScale3d : m_autoScale2d;
-  if (autoScale > 0.0 && m_mode == location::FollowAndRotate && m_isInRouting && m_enableAutoZoomInRouting &&
-      !m_needBlockAutoZoom)
+  bool const usePerspective = ShouldEnablePerspectiveInRouting();
+  double const autoScale = usePerspective ? m_autoScale3d : m_autoScale2d;
+  if (autoScale > 0.0 && m_isInRouting && m_enableAutoZoomInRouting && !m_needBlockAutoZoom &&
+      (m_mode == location::FollowAndRotate ||
+       (m_mode == location::Follow && m_routingOrientation == location::MapOrientation::NorthUp)))
   {
-    ChangeModelView(autoScale, m_position, m_drawDirection, GetRoutingRotationPixelCenter());
+    if (m_mode == location::Follow)
+      ChangeModelView(autoScale, m_position, 0.0, m_visiblePixelRect.Center());
+    else
+      ChangeModelView(autoScale, m_position, m_drawDirection, GetRoutingRotationPixelCenter());
     return true;
   }
   return false;
@@ -608,7 +636,7 @@ void MyPositionController::Render(ref_ptr<dp::GraphicsContext> context, ref_ptr<
 
 bool MyPositionController::IsRouteFollowingActive() const
 {
-  return IsInRouting() && m_mode == location::FollowAndRotate;
+  return IsInRouting() && location::IsFollowingMode(m_mode);
 }
 
 bool MyPositionController::AlmostCurrentPosition(m2::PointD const & pos) const
@@ -631,7 +659,7 @@ void MyPositionController::SetDirection(double bearing)
 
 void MyPositionController::ChangeMode(location::EMyPositionMode newMode)
 {
-  if (m_isInRouting && (m_mode != newMode) && (newMode == location::FollowAndRotate))
+  if (m_isInRouting && (m_mode != newMode) && location::IsFollowingMode(newMode))
     ResetBlockAutoZoomTimer();
 
   m_mode = newMode;
@@ -667,7 +695,7 @@ void MyPositionController::OnEnterForeground(double backgroundTime)
     // When location was active during previous session the app will try to follow the user.
     if (m_mode == location::NotFollow)
     {
-      ChangeMode(m_isInRouting ? location::FollowAndRotate : location::Follow);
+      ChangeMode(m_isInRouting ? GetPreferredRoutingMode() : location::Follow);
       UpdateViewport(kDoNotChangeZoom);
     }
 
@@ -685,6 +713,8 @@ void MyPositionController::OnCompassTapped()
 {
   if (m_mode == location::FollowAndRotate)
   {
+    if (m_isInRouting)
+      SetRoutingOrientation(location::MapOrientation::NorthUp);
     ChangeMode(location::Follow);
     ChangeModelView(m_position, 0.0, m_visiblePixelRect.Center(), kDoNotChangeZoom);
   }
@@ -733,7 +763,10 @@ void MyPositionController::UpdateViewport(int zoomLevel)
 
   if (m_mode == location::Follow)
   {
-    ChangeModelView(m_position, zoomLevel);
+    if (m_isInRouting && m_routingOrientation == location::MapOrientation::NorthUp)
+      ChangeModelView(m_position, 0.0, m_visiblePixelRect.Center(), zoomLevel);
+    else
+      ChangeModelView(m_position, zoomLevel);
   }
   else if (m_mode == location::FollowAndRotate)
   {
@@ -810,17 +843,76 @@ void MyPositionController::EnableAutoZoomInRouting(bool enableAutoZoom)
   ResetBlockAutoZoomTimer();
 }
 
-void MyPositionController::ActivateRouting(int zoomLevel, bool enableAutoZoom, bool isArrowGlued)
+bool MyPositionController::ShouldEnablePerspectiveInRouting() const
+{
+  return m_isInRouting && m_enablePerspectiveInRouting &&
+         m_routingOrientation == location::MapOrientation::HeadingUp;
+}
+
+location::EMyPositionMode MyPositionController::GetPreferredRoutingMode() const
+{
+  return location::ToPositionMode(m_routingOrientation);
+}
+
+int MyPositionController::GetRoutingZoomLevel() const
+{
+  if (m_routingOrientation == location::MapOrientation::HeadingUp && m_enablePerspectiveInRouting)
+    return m_routingZoomLevelIn3d;
+  return m_routingZoomLevel;
+}
+
+void MyPositionController::SetRoutingOrientation(location::MapOrientation orientation)
+{
+  if (!m_isInRouting || m_routingOrientation == orientation)
+    return;
+
+  m_routingOrientation = orientation;
+  m_desiredInitMode = GetPreferredRoutingMode();
+  if (m_routingOrientationChangedCallback)
+    m_routingOrientationChangedCallback(orientation);
+}
+
+void MyPositionController::ToggleRoutingOrientation()
+{
+  if (!m_isInRouting)
+    return;
+
+  auto const target = m_routingOrientation == location::MapOrientation::NorthUp
+                        ? location::MapOrientation::HeadingUp
+                        : location::MapOrientation::NorthUp;
+  SetRoutingOrientation(target);
+
+  if (m_mode == location::NotFollowNoPosition)
+  {
+    ChangeMode(location::PendingPosition);
+    return;
+  }
+
+  if (m_mode == location::PendingPosition)
+    return;
+
+  auto const newMode = GetPreferredRoutingMode();
+  ChangeMode(newMode);
+  UpdateViewport(GetRoutingZoomLevel());
+}
+
+void MyPositionController::ActivateRouting(int zoomLevel, int zoomLevelIn3d, bool enableAutoZoom, bool isArrowGlued)
 {
   if (!m_isInRouting)
   {
     m_isInRouting = true;
     m_isArrowGluedInRouting = isArrowGlued;
     m_enableAutoZoomInRouting = enableAutoZoom;
+    m_routingZoomLevel = zoomLevel;
+    m_routingZoomLevelIn3d = zoomLevelIn3d;
+    m_desiredInitMode = GetPreferredRoutingMode();
 
-    ChangeMode(location::FollowAndRotate);
-    ChangeModelView(m_position, m_isDirectionAssigned ? m_drawDirection : 0.0, GetRoutingRotationPixelCenter(),
-                    zoomLevel);
+    ChangeMode(GetPreferredRoutingMode());
+    if (m_mode == location::FollowAndRotate)
+      ChangeModelView(m_position, m_isDirectionAssigned ? m_drawDirection : 0.0, GetRoutingRotationPixelCenter(),
+                      GetRoutingZoomLevel());
+    else
+      ChangeModelView(m_position, 0.0, m_visiblePixelRect.Center(), GetRoutingZoomLevel());
     ResetRoutingNotFollowTimer();
   }
 }
@@ -861,7 +953,7 @@ void MyPositionController::CheckNotFollowRouting()
     CHECK_ON_TIMEOUT(m_routingNotFollowNotifyId, kMaxNotFollowRoutingTimeSec, CheckNotFollowRouting);
     if (m_routingNotFollowTimer.ElapsedSeconds() >= kMaxNotFollowRoutingTimeSec)
     {
-      ChangeMode(location::FollowAndRotate);
+      ChangeMode(GetPreferredRoutingMode());
       UpdateViewport(kDoNotChangeZoom);
     }
   }

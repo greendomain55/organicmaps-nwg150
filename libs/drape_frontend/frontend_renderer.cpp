@@ -432,10 +432,14 @@ void FrontendRenderer::AcceptMessage(ref_ptr<Message> message)
     case ChangeMyPositionModeMessage::SwitchNextMode:
       m_myPositionController->NextMode(m_userEventStream.GetCurrentScreen());
       break;
+    case ChangeMyPositionModeMessage::ToggleRoutingOrientation:
+      m_myPositionController->ToggleRoutingOrientation();
+      break;
     case ChangeMyPositionModeMessage::StopFollowing: m_myPositionController->StopLocationFollow(); break;
     case ChangeMyPositionModeMessage::LoseLocation: m_myPositionController->LoseLocation(); break;
     default: ASSERT(false, ("Unknown change type:", static_cast<int>(msg->GetChangeType()))); break;
     }
+    UpdateRoutingPerspective();
     break;
   }
 
@@ -454,6 +458,7 @@ void FrontendRenderer::AcceptMessage(ref_ptr<Message> message)
 #endif
     ref_ptr<GpsInfoMessage> msg = message;
     m_myPositionController->OnLocationUpdate(msg->GetInfo(), msg->IsNavigable(), m_userEventStream.GetCurrentScreen());
+    UpdateRoutingPerspective();
 
     location::RouteMatchingInfo const & info = msg->GetRouteInfo();
     if (info.HasDistanceFromBegin())
@@ -727,8 +732,7 @@ void FrontendRenderer::AcceptMessage(ref_ptr<Message> message)
     {
       m_enablePerspectiveInNavigation = msg->AllowPerspective();
       m_myPositionController->EnablePerspectiveInRouting(m_enablePerspectiveInNavigation);
-      if (m_myPositionController->IsInRouting())
-        AddUserEvent(make_unique_dp<SetAutoPerspectiveEvent>(m_enablePerspectiveInNavigation));
+      UpdateRoutingPerspective();
     }
     break;
   }
@@ -1195,15 +1199,22 @@ void FrontendRenderer::UpdateContextDependentResources()
 void FrontendRenderer::FollowRoute(int preferredZoomLevel, int preferredZoomLevelIn3d, bool enableAutoZoom,
                                    bool isArrowGlued)
 {
-  m_myPositionController->ActivateRouting(
-      !m_enablePerspectiveInNavigation ? preferredZoomLevel : preferredZoomLevelIn3d, enableAutoZoom, isArrowGlued);
-
-  if (m_enablePerspectiveInNavigation)
-    AddUserEvent(make_unique_dp<SetAutoPerspectiveEvent>(true /* isAutoPerspective */));
+  m_myPositionController->EnablePerspectiveInRouting(m_enablePerspectiveInNavigation);
+  m_myPositionController->ActivateRouting(preferredZoomLevel, preferredZoomLevelIn3d, enableAutoZoom, isArrowGlued);
+  UpdateRoutingPerspective();
 
   m_routeRenderer->SetFollowingEnabled(true);
   CHECK(m_context != nullptr, ());
   m_postprocessRenderer->OnChangedRouteFollowingMode(m_context, true /* active */);
+}
+
+void FrontendRenderer::UpdateRoutingPerspective()
+{
+  if (!m_myPositionController->IsInRouting())
+    return;
+
+  AddUserEvent(make_unique_dp<SetAutoPerspectiveEvent>(
+      m_myPositionController->ShouldEnablePerspectiveInRouting()));
 }
 
 bool FrontendRenderer::CheckRouteRecaching(ref_ptr<BaseSubrouteData> subrouteData)
@@ -1335,6 +1346,7 @@ bool FrontendRenderer::CheckTileGenerations(TileKey const & tileKey)
 void FrontendRenderer::OnCompassTapped()
 {
   m_myPositionController->OnCompassTapped();
+  UpdateRoutingPerspective();
   m_selectionTrackInfo.reset();
 }
 

@@ -162,6 +162,7 @@ public:
 
   drape_ptr<ScenarioManager> const & GetScenarioManager() const { return m_scenarioManager; }
   location::EMyPositionMode GetMyPositionMode() const { return m_myPositionController->GetCurrentMode(); }
+  location::MapOrientation GetRoutingOrientation() const { return m_myPositionController->GetRoutingOrientation(); }
 
   void OnEnterBackground();
 
@@ -283,6 +284,7 @@ private:
   void RemoveRenderGroupsLater(TRenderGroupRemovePredicate const & predicate);
 
   void FollowRoute(int preferredZoomLevel, int preferredZoomLevelIn3d, bool enableAutoZoom, bool isArrowGlued);
+  void UpdateRoutingPerspective();
 
   bool CheckRouteRecaching(ref_ptr<BaseSubrouteData> subrouteData);
 

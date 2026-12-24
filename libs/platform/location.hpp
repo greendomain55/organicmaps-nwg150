@@ -151,6 +151,23 @@ enum EMyPositionMode
   FollowAndRotate
 };
 
+enum class MapOrientation
+{
+  NorthUp,
+  HeadingUp
+};
+
+inline bool IsFollowingMode(EMyPositionMode mode)
+{
+  return mode == Follow || mode == FollowAndRotate;
+}
+
+inline EMyPositionMode ToPositionMode(MapOrientation orientation)
+{
+  return orientation == MapOrientation::NorthUp ? Follow : FollowAndRotate;
+}
+
 using TMyPositionModeChanged = std::function<void(location::EMyPositionMode, bool)>;
+using TRoutingOrientationChanged = std::function<void(location::MapOrientation orientation)>;
 
 }  // namespace location

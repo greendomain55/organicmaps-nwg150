@@ -154,9 +154,9 @@ extension UIView {
       // A compact-width window, such as a narrow Split View or Stage Manager window, uses the phone layout.
       return traits.horizontalSizeClass != .compact
     }
-    guard #available(iOS 27.1, *) else { return false }
-    // The preferred bar edge identifies the wide landscape layout even with horizontal bars.
-    return traits.horizontalSizeClass == .regular && traits.verticalBarEdge != .unspecified
+    // Wide iPhone layouts are handled by the iPad-style bar configuration on iOS versions
+    // available to the Xcode 26.3 SDK used to build this fork.
+    return false
   }
 }
 

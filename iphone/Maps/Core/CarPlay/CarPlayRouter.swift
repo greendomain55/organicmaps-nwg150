@@ -13,6 +13,9 @@ protocol CarPlayRouterListener: AnyObject {
 @objc(MWMCarPlayRouter)
 final class CarPlayRouter: NSObject {
   private static let initialManeuverRepublishDelay: TimeInterval = 0.5
+  /// Route profiles that CarPlay may preview and navigate. Bicycle routes are produced by the
+  /// existing bicycle routing profile; the routing algorithm itself is left untouched.
+  private static let supportedRouteTypes: [MWMRouterType] = [.vehicle, .bicycle]
 
   private let listenerContainer: ListenerContainer<CarPlayRouterListener>
   private var routeSession: CPNavigationSession?
@@ -58,7 +61,7 @@ final class CarPlayRouter: NSObject {
     let manager = RoutingManager.routingManager
     manager.stopRoutingAndRemoveRoutePoints(true)
     manager.deleteSavedRoutePoints()
-    manager.apply(routeType: .vehicle)
+    // Keep the route profile selected on the phone (vehicle or bicycle) instead of forcing vehicle.
     previewTrip = nil
   }
 
@@ -128,7 +131,6 @@ final class CarPlayRouter: NSObject {
       return
     }
     manager.add(routePoint: startPoint)
-    manager.apply(routeType: .vehicle)
     do {
       try manager.buildRoute()
     } catch let error as NSError {
@@ -183,7 +185,7 @@ final class CarPlayRouter: NSObject {
                           endPoint: endPoint,
                           routeInfo: manager.routeInfo)
     previewTrip = trip
-    if manager.type != .vehicle {
+    if !Self.supportedRouteTypes.contains(manager.type) {
       CarPlayService.shared.showRecoverRouteAlert(trip: trip, isTypeCorrect: false)
       return
     }
@@ -204,7 +206,7 @@ final class CarPlayRouter: NSObject {
     // phone-owned presentation instead.
     if !MWMRouter.hasTrackNavigationSession(),
        manager.isOnRoute,
-       manager.type == .vehicle,
+       Self.supportedRouteTypes.contains(manager.type),
        let startPoint = manager.startPoint,
        let endPoint = manager.endPoint,
        let routeInfo = manager.routeInfo {

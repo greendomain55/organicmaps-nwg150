@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>${PRODUCT_NAME}</string>
+	<string>Organic Maps NWG150</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -326,7 +326,7 @@
 	</array>
 	<key>NSUbiquitousContainers</key>
 	<dict>
-		<key>iCloud.app.organicmaps</key>
+		<key>iCloud.app.organicmaps.green</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>
@@ -335,7 +335,7 @@
 			<key>NSUbiquitousContainerName</key>
 			<string>OrganicMaps</string>
 		</dict>
-		<key>iCloud.app.organicmaps.debug</key>
+		<key>iCloud.app.organicmaps.green.debug</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>

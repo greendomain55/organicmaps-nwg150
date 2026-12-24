@@ -484,6 +484,7 @@ public:
   enum EChangeType
   {
     SwitchNextMode,
+    ToggleRoutingOrientation,
     LoseLocation,
     StopFollowing
   };

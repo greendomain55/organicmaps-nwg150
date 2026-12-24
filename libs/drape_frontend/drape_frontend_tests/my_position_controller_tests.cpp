@@ -8,6 +8,7 @@
 #include "geometry/screenbase.hpp"
 
 #include <chrono>
+#include <vector>
 
 namespace my_position_controller_tests
 {
@@ -85,5 +86,105 @@ UNIT_CLASS_TEST(VisualParamsFixture, ArrowAnimatesWithinTheTimeLimit)
   controller.OnLocationUpdate(fix, false, screen);
   TEST(!animations.GetArrowPose().has_value(), ());
   TEST(controller.GetDrawablePosition().EqualDxDy(controller.Position(), 1e-9), ());
+}
+UNIT_CLASS_TEST(VisualParamsFixture, RoutingOrientationToggleAndRestore)
+{
+  ScreenBase screen;
+  screen.OnSize(0, 0, 800, 600);
+  screen.SetFromRect(m2::AnyRectD(m2::RectD(-100, -100, 100, 100)));
+  location::GpsInfo fix;
+  fix.m_latitude = 47;
+  fix.m_longitude = 8;
+  fix.m_horizontalAccuracy = 5;
+  fix.m_timestamp = 1;
+
+  df::AnimationSystem animations;
+  std::vector<location::MapOrientation> changes;
+  auto const onOrientationChanged = [&changes](location::MapOrientation orientation)
+  {
+    changes.push_back(orientation);
+  };
+
+  df::MyPositionController controller(
+      {location::Follow, 0.0 /* timeInBackground */, {}, false /* isRoutingActive */, false /* isAutozoomEnabled */,
+       {}, location::MapOrientation::HeadingUp, onOrientationChanged},
+      nullptr, animations);
+  controller.OnUpdateScreen(screen);
+  controller.OnLocationUpdate(fix, true /* isNavigable */, screen);
+
+  controller.EnablePerspectiveInRouting(true);
+  controller.ActivateRouting(16 /* zoomLevel */, 17 /* zoomLevelIn3d */, false /* enableAutoZoom */,
+                             true /* isArrowGlued */);
+  TEST_EQUAL(controller.GetRoutingOrientation(), location::MapOrientation::HeadingUp, ());
+  TEST_EQUAL(controller.GetCurrentMode(), location::FollowAndRotate, ());
+  TEST(controller.ShouldEnablePerspectiveInRouting(), ());
+  TEST_EQUAL(controller.GetRoutingZoomLevel(), 17, ());
+  TEST(changes.empty(), ());
+
+  controller.ToggleRoutingOrientation();
+  TEST_EQUAL(controller.GetRoutingOrientation(), location::MapOrientation::NorthUp, ());
+  TEST_EQUAL(controller.GetCurrentMode(), location::Follow, ());
+  TEST(!controller.ShouldEnablePerspectiveInRouting(), ());
+  TEST_EQUAL(controller.GetRoutingZoomLevel(), 16, ());
+  TEST_EQUAL(changes.size(), 1, ());
+
+  controller.ToggleRoutingOrientation();
+  TEST_EQUAL(controller.GetRoutingOrientation(), location::MapOrientation::HeadingUp, ());
+  TEST_EQUAL(controller.GetCurrentMode(), location::FollowAndRotate, ());
+  TEST(controller.ShouldEnablePerspectiveInRouting(), ());
+  TEST_EQUAL(controller.GetRoutingZoomLevel(), 17, ());
+  TEST_EQUAL(changes.size(), 2, ());
+
+  controller.ToggleRoutingOrientation();
+  controller.DeactivateRouting();
+  TEST_EQUAL(controller.GetRoutingOrientation(), location::MapOrientation::NorthUp, ());
+  controller.EnablePerspectiveInRouting(true);
+  controller.ActivateRouting(16 /* zoomLevel */, 17 /* zoomLevelIn3d */, true /* enableAutoZoom */,
+                             true /* isArrowGlued */);
+  TEST_EQUAL(controller.GetCurrentMode(), location::Follow, ());
+  TEST(!controller.ShouldEnablePerspectiveInRouting(), ());
+  TEST_EQUAL(controller.GetRoutingZoomLevel(), 16, ());
+
+  // A new controller starts with the orientation stored by the previous navigation session.
+  df::MyPositionController restored(
+      {location::Follow, 0.0 /* timeInBackground */, {}, false /* isRoutingActive */, false /* isAutozoomEnabled */, {},
+       controller.GetRoutingOrientation(), {}},
+      nullptr, animations);
+  restored.OnUpdateScreen(screen);
+  restored.OnLocationUpdate(fix, true /* isNavigable */, screen);
+  restored.EnablePerspectiveInRouting(true);
+  restored.ActivateRouting(16 /* zoomLevel */, 17 /* zoomLevelIn3d */, false /* enableAutoZoom */,
+                           true /* isArrowGlued */);
+  TEST_EQUAL(restored.GetRoutingOrientation(), location::MapOrientation::NorthUp, ());
+  TEST_EQUAL(restored.GetCurrentMode(), location::Follow, ());
+  TEST(!restored.ShouldEnablePerspectiveInRouting(), ());
+}
+
+UNIT_CLASS_TEST(VisualParamsFixture, RoutingOrientationChosenBeforeFirstFix)
+{
+  ScreenBase screen;
+  screen.OnSize(0, 0, 800, 600);
+  screen.SetFromRect(m2::AnyRectD(m2::RectD(-100, -100, 100, 100)));
+  location::GpsInfo fix;
+  fix.m_latitude = 47;
+  fix.m_longitude = 8;
+  fix.m_horizontalAccuracy = 5;
+  fix.m_timestamp = 1;
+
+  df::AnimationSystem animations;
+  df::MyPositionController controller(
+      {location::Follow, 0.0 /* timeInBackground */, {}, true /* isRoutingActive */, false /* isAutozoomEnabled */, {}},
+      nullptr, animations);
+  controller.OnUpdateScreen(screen);
+  controller.EnablePerspectiveInRouting(true);
+  TEST_EQUAL(controller.GetCurrentMode(), location::PendingPosition, ());
+
+  controller.ToggleRoutingOrientation();
+  TEST_EQUAL(controller.GetRoutingOrientation(), location::MapOrientation::NorthUp, ());
+  TEST_EQUAL(controller.GetCurrentMode(), location::PendingPosition, ());
+
+  controller.OnLocationUpdate(fix, true /* isNavigable */, screen);
+  TEST_EQUAL(controller.GetCurrentMode(), location::Follow, ());
+  TEST(!controller.ShouldEnablePerspectiveInRouting(), ());
 }
 }  // namespace my_position_controller_tests

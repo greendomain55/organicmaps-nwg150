@@ -1,0 +1,95 @@
+name: iOS NWG150 green unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - nwg150-green
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-nwg150-green-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
+jobs:
+  build-unsigned-ipa:
+    name: Build NWG150 modified unsigned IPA (Bundle ID app.organicmaps.green)
+    runs-on: macos-26-intel
+    timeout-minutes: 150
+    steps:
+      - name: Checkout modified sources
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        shell: bash
+        run: git submodule update --depth 1 --init --recursive --jobs=$(($(sysctl -n hw.logicalcpu) * 20))
+
+      - name: Install Xcode Metal toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Archive Release build without code signing
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          mkdir -p build
+          xcodebuild archive \
+            -workspace xcode/omim.xcworkspace \
+            -scheme OMaps \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/OrganicMapsGreen.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            2>&1 | tee xcodebuild.log
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$(find build/OrganicMapsGreen.xcarchive/Products/Applications -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP" ]; then
+            echo "No built .app found in archive"
+            exit 1
+          fi
+          echo "Built app: $APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          # Remove widget extension plugin so the IPA can be re-signed with a single App ID profile (app.organicmaps.green).
+          rm -rf "build/Payload/$(basename "$APP")/PlugIns"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "build/Payload/$(basename "$APP")/Info.plist"
+          (cd build && zip -qry OrganicMaps-green-unsigned.ipa Payload)
+          shasum -a 256 build/OrganicMaps-green-unsigned.ipa | tee build/OrganicMaps-green-unsigned.ipa.sha256
+          ls -lh build/OrganicMaps-green-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: OrganicMaps-green-unsigned-ipa
+          path: |
+            build/OrganicMaps-green-unsigned.ipa
+            build/OrganicMaps-green-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nwg150-green-xcodebuild-log-${{ github.run_id }}
+          path: xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7

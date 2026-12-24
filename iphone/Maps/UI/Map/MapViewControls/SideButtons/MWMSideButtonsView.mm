@@ -54,7 +54,6 @@ CGFloat const kRecordingButtonTopOffset = kButtonsTopOffset + 4;
 
   self.location.minY = self.zoomOut.maxY + spacing;
   self.stack.height = self.zoomHidden ? self.location.height : self.location.maxY;
-  self.location.maxY = self.stack.height;
 
   [self animate];
   [super layoutSubviews];

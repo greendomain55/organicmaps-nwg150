@@ -50,13 +50,17 @@ public:
   struct Params
   {
     Params(location::EMyPositionMode initMode, double timeInBackground, Hints const & hints, bool isRoutingActive,
-           bool isAutozoomEnabled, location::TMyPositionModeChanged && fn)
+           bool isAutozoomEnabled, location::TMyPositionModeChanged && fn,
+           location::MapOrientation routingOrientation = location::MapOrientation::HeadingUp,
+           location::TRoutingOrientationChanged && orientationFn = {})
       : m_initMode(initMode)
       , m_timeInBackground(timeInBackground)
       , m_hints(hints)
       , m_isRoutingActive(isRoutingActive)
       , m_isAutozoomEnabled(isAutozoomEnabled)
       , m_myPositionModeCallback(std::move(fn))
+      , m_routingOrientation(routingOrientation)
+      , m_routingOrientationChangedCallback(std::move(orientationFn))
     {}
 
     location::EMyPositionMode m_initMode;
@@ -65,6 +69,8 @@ public:
     bool m_isRoutingActive;
     bool m_isAutozoomEnabled;
     location::TMyPositionModeChanged m_myPositionModeCallback;
+    location::MapOrientation m_routingOrientation;
+    location::TRoutingOrientationChanged m_routingOrientationChangedCallback;
   };
 
   MyPositionController(Params && params, ref_ptr<DrapeNotifier> notifier, AnimationSystem & animationSystem);
@@ -102,11 +108,15 @@ public:
                       drape_ptr<MyPosition> && shape, Arrow3d::PreloadedData && preloadedData);
   void ResetRenderShape();
 
-  void ActivateRouting(int zoomLevel, bool enableAutoZoom, bool isArrowGlued);
+  void ActivateRouting(int zoomLevel, int zoomLevelIn3d, bool enableAutoZoom, bool isArrowGlued);
   void DeactivateRouting();
 
   void EnablePerspectiveInRouting(bool enablePerspective);
   void EnableAutoZoomInRouting(bool enableAutoZoom);
+  void SetRoutingOrientation(location::MapOrientation orientation);
+  void ToggleRoutingOrientation();
+  location::MapOrientation GetRoutingOrientation() const { return m_routingOrientation; }
+  bool ShouldEnablePerspectiveInRouting() const;
 
   void StopLocationFollow();
   void NextMode(ScreenBase const & screen);
@@ -143,6 +153,8 @@ private:
   void ChangeModelView(double autoScale, m2::PointD const & userPos, double azimuth, m2::PointD const & pxZero);
 
   void UpdateViewport(int zoomLevel);
+  int GetRoutingZoomLevel() const;
+  location::EMyPositionMode GetPreferredRoutingMode() const;
   bool UpdateViewportWithAutoZoom();
   m2::PointD GetRotationPixelCenter() const;
   m2::PointD GetRoutingRotationPixelCenter() const;
@@ -163,6 +175,8 @@ private:
   location::EMyPositionMode m_mode;
   location::EMyPositionMode m_desiredInitMode;
   location::TMyPositionModeChanged m_modeChangeCallback;
+  location::MapOrientation m_routingOrientation;
+  location::TRoutingOrientationChanged m_routingOrientationChangedCallback;
   Hints m_hints;
 
   bool m_isInRouting = false;
@@ -181,6 +195,8 @@ private:
 
   bool m_enablePerspectiveInRouting;
   bool m_enableAutoZoomInRouting;
+  int m_routingZoomLevel;
+  int m_routingZoomLevelIn3d;
   double m_autoScale2d;
   double m_autoScale3d;
 

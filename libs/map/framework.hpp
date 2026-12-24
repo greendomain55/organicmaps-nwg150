@@ -435,10 +435,12 @@ public:
   void OnLocationUpdate(location::GpsInfo const & info);
   void OnCompassUpdate(location::CompassInfo const & info);
   void SwitchMyPositionNextMode();
+  void ToggleRoutingOrientation();
   /// Should be set before Drape initialization. Guarantees that fn is called in main thread context.
   void SetMyPositionModeListener(location::TMyPositionModeChanged && fn);
 
   location::EMyPositionMode GetMyPositionMode() const;
+  location::MapOrientation GetRoutingOrientation() const;
 
 private:
   void OnUserPositionChanged(m2::PointD const & position, bool hasPosition);
@@ -764,7 +766,8 @@ public:
   // it persists all values (kept even while disabled) and applies them. cacheSizeMB and
   // areaOpacityPct are clamped to the limits below. areaOpacityPct is the opacity of vector area
   // fills drawn over the imagery (0 hides them). The layer renders only when enabled AND a non-empty
-  // URL is set.
+  // URL is set. When nothing is stored yet, the layer defaults to enabled with ArcGIS World Imagery
+  // (see kDefaultBgTilesUrl in framework.cpp).
   static uint32_t constexpr kBackgroundTilesMinCacheSizeMB = 1;
   static uint32_t constexpr kBackgroundTilesMaxCacheSizeMB = 1000;
   static uint32_t constexpr kBackgroundTilesMinAreaOpacityPct = 0;

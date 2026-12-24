@@ -180,6 +180,7 @@ public:
   void SetCompassInfo(location::CompassInfo const & info);
   void SetGpsInfo(location::GpsInfo const & info, bool isNavigable, location::RouteMatchingInfo const & routeInfo);
   void SwitchMyPositionNextMode();
+  void ToggleRoutingOrientation();
   void LoseLocation();
   void StopLocationFollow();
 
@@ -280,6 +281,7 @@ public:
   void UpdateMyPositionRoutingOffset(bool useDefault, int offsetY);
 
   location::EMyPositionMode GetMyPositionMode() const;
+  location::MapOrientation GetRoutingOrientation() const;
 
   void SetCustomArrow3d(std::optional<Arrow3dCustomDecl> arrow3dCustomDecl);
 
@@ -295,6 +297,7 @@ private:
   void PostUserEvent(drape_ptr<UserEvent> && e);
   void ModelViewChanged(ScreenBase const & screen);
   void MyPositionModeChanged(location::EMyPositionMode mode, bool routingActive);
+  void MyRoutingOrientationChanged(location::MapOrientation orientation);
   void TapEvent(TapInfo const & tapInfo);
   void UserPositionChanged(m2::PointD const & position, bool hasPosition);
 
@@ -316,6 +319,7 @@ private:
   drape_ptr<dp::TextureManager> m_textureManager;
   drape_ptr<RequestedTiles> m_requestedTiles;
   location::TMyPositionModeChanged m_myPositionModeChanged;
+  std::atomic<location::MapOrientation> m_routingOrientation{location::MapOrientation::HeadingUp};
 
   dp::Viewport m_viewport;
 

@@ -97,6 +97,9 @@ std::string_view constexpr kBgTilesCacheSizeMBKey = "BgTilesCacheMB";      // cu
 std::string_view constexpr kBgTilesAreaOpacityKey = "BgTilesAreaOpacity";  // area-fill opacity over satellite tiles, %
 uint32_t constexpr kDefaultBgTilesCacheSizeMB = 50;
 uint32_t constexpr kDefaultBgTilesAreaOpacityPct = 50;  // half-transparent area fills by default in Satellite mode
+bool constexpr kDefaultBgTilesEnabled = true;           // satellite layer is on by default
+std::string_view constexpr kDefaultBgTilesUrl =
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 std::string_view constexpr kAllow3dKey = "Allow3d";
 std::string_view constexpr kAllow3dBuildingsKey = "Buildings3d";
 std::string_view constexpr kAllowAutoZoom = "AutoZoom";
@@ -256,6 +259,12 @@ void Framework::SwitchMyPositionNextMode()
     m_drapeEngine->SwitchMyPositionNextMode();
 }
 
+void Framework::ToggleRoutingOrientation()
+{
+  if (m_drapeEngine != nullptr)
+    m_drapeEngine->ToggleRoutingOrientation();
+}
+
 void Framework::SetMyPositionModeListener(TMyPositionModeChanged && fn)
 {
   m_myPositionListener = std::move(fn);
@@ -264,6 +273,11 @@ void Framework::SetMyPositionModeListener(TMyPositionModeChanged && fn)
 EMyPositionMode Framework::GetMyPositionMode() const
 {
   return m_drapeEngine ? m_drapeEngine->GetMyPositionMode() : PendingPosition;
+}
+
+MapOrientation Framework::GetRoutingOrientation() const
+{
+  return m_drapeEngine ? m_drapeEngine->GetRoutingOrientation() : MapOrientation::HeadingUp;
 }
 
 TrafficManager & Framework::GetTrafficManager()
@@ -1956,13 +1970,11 @@ void Framework::CreateDrapeEngine(ref_ptr<dp::GraphicsContextFactory> contextFac
         break;
   };
 
-  // Custom raster background tiles come from a user-configured XYZ source (Settings -> Map tiles),
-  // persisted via kBgTilesEnabledKey / kBgTilesUrlKey / kBgTilesCacheSizeMBKey. The layer is active
-  // only when enabled AND a URL is set.
-  std::string bgTilesUrl;
-  settings::TryGet(kBgTilesUrlKey, bgTilesUrl);
-  bool bgTilesEnabled = false;
-  settings::TryGet(kBgTilesEnabledKey, bgTilesEnabled);
+  // Custom raster background tiles come from an XYZ source (Settings -> Satellite Imagery),
+  // persisted via kBgTilesEnabledKey / kBgTilesUrlKey / kBgTilesCacheSizeMBKey. The layer is on by
+  // default with kDefaultBgTilesUrl and is active only when enabled AND a URL is set.
+  std::string const bgTilesUrl = GetBackgroundTilesURL();
+  bool const bgTilesEnabled = IsBackgroundTilesEnabled();
   bool const bgTilesActive = bgTilesEnabled && !bgTilesUrl.empty();
 
   if (bgTilesActive && !m_rasterTileProvider)
@@ -3118,8 +3130,7 @@ void Framework::SetBackgroundTilesEnabled(bool enabled)
   // Toggle the layer on/off without touching the persisted URL / cache size / area opacity.
   settings::Set(kBgTilesEnabledKey, enabled);
 
-  std::string url;
-  settings::TryGet(kBgTilesUrlKey, url);
+  std::string const url = GetBackgroundTilesURL();
   bool const active = enabled && !url.empty();
 
   // The provider is created lazily at startup only when the layer was already on; create it here on
@@ -3135,13 +3146,14 @@ void Framework::SetBackgroundTilesEnabled(bool enabled)
 std::string Framework::GetBackgroundTilesURL()
 {
   std::string url;
-  settings::TryGet(kBgTilesUrlKey, url);
+  if (!settings::TryGet(kBgTilesUrlKey, url) || url.empty())
+    url = std::string(kDefaultBgTilesUrl);
   return url;
 }
 
 bool Framework::IsBackgroundTilesEnabled()
 {
-  bool enabled = false;
+  bool enabled = kDefaultBgTilesEnabled;
   settings::TryGet(kBgTilesEnabledKey, enabled);
   return enabled;
 }
@@ -4117,9 +4129,7 @@ void Framework::OnRouteFollow(routing::RouterType type)
   bool const isPedestrianRoute = type == RouterType::Pedestrian;
   bool const enableAutoZoom = isPedestrianRoute ? false : LoadAutoZoom();
   int const scale = isPedestrianRoute ? scales::GetPedestrianNavigationScale() : scales::GetNavigationScale();
-  int scale3d = isPedestrianRoute ? scales::GetPedestrianNavigation3dScale() : scales::GetNavigation3dScale();
-  if (enableAutoZoom)
-    ++scale3d;
+  int const scale3d = isPedestrianRoute ? scales::GetPedestrianNavigation3dScale() : scales::GetNavigation3dScale();
 
   bool const isBicycleRoute = type == RouterType::Bicycle;
   if ((isPedestrianRoute || isBicycleRoute) && LoadTrafficEnabled())

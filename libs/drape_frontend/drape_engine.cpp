@@ -24,6 +24,7 @@ using namespace std::placeholders;
 namespace
 {
 std::string_view constexpr kLocationStateMode = "LastLocationStateMode";
+std::string_view constexpr kRoutingOrientation = "LastRoutingOrientation";
 std::string_view constexpr kLastEnterBackground = "LastEnterBackground";
 }  // namespace
 
@@ -70,6 +71,12 @@ DrapeEngine::DrapeEngine(Params && params)
       mode = Follow;
   }
 
+  MapOrientation routingOrientation = MapOrientation::HeadingUp;
+  MapOrientation storedOrientation = MapOrientation::HeadingUp;
+  if (Get(kRoutingOrientation, storedOrientation))
+    routingOrientation = storedOrientation;
+  m_routingOrientation.store(routingOrientation);
+
   if (!Get(kLastEnterBackground, m_startBackgroundTime))
     m_startBackgroundTime = base::Timer::LocalTime();
 
@@ -90,7 +97,9 @@ DrapeEngine::DrapeEngine(Params && params)
 
   MyPositionController::Params mpParams(mode, base::Timer::LocalTime() - m_startBackgroundTime, params.m_hints,
                                         params.m_isRoutingActive, params.m_isAutozoomEnabled,
-                                        std::bind(&DrapeEngine::MyPositionModeChanged, this, _1, _2));
+                                        std::bind(&DrapeEngine::MyPositionModeChanged, this, _1, _2),
+                                        routingOrientation,
+                                        std::bind(&DrapeEngine::MyRoutingOrientationChanged, this, _1));
 
   FrontendRenderer::Params frParams(
       params.m_apiVersion, make_ref(m_threadCommutator), params.m_factory, make_ref(m_textureManager),
@@ -482,9 +491,20 @@ void DrapeEngine::MyPositionModeChanged(location::EMyPositionMode mode, bool rou
     m_myPositionModeChanged(mode, routingActive);
 }
 
+void DrapeEngine::MyRoutingOrientationChanged(location::MapOrientation orientation)
+{
+  settings::Set(kRoutingOrientation, orientation);
+  m_routingOrientation.store(orientation);
+}
+
 location::EMyPositionMode DrapeEngine::GetMyPositionMode() const
 {
   return m_frontend->GetMyPositionMode();
+}
+
+location::MapOrientation DrapeEngine::GetRoutingOrientation() const
+{
+  return m_routingOrientation.load();
 }
 
 void DrapeEngine::TapEvent(TapInfo const & tapInfo)
@@ -527,6 +547,14 @@ void DrapeEngine::SwitchMyPositionNextMode()
   using Mode = ChangeMyPositionModeMessage::EChangeType;
   m_threadCommutator->PostMessage(ThreadsCommutator::RenderThread,
                                   make_unique_dp<ChangeMyPositionModeMessage>(Mode::SwitchNextMode),
+                                  MessagePriority::Normal);
+}
+
+void DrapeEngine::ToggleRoutingOrientation()
+{
+  using Mode = ChangeMyPositionModeMessage::EChangeType;
+  m_threadCommutator->PostMessage(ThreadsCommutator::RenderThread,
+                                  make_unique_dp<ChangeMyPositionModeMessage>(Mode::ToggleRoutingOrientation),
                                   MessagePriority::Normal);
 }
 
